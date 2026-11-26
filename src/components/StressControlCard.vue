@@ -32,7 +32,6 @@ const elapsed = computed(() => {
       <n-button type="error" :disabled="state.connection !== 'ready' || (!state.starting && (state.busy || !running))" @click="client.stop()"><template #icon><StopFilled /></template>停止当前压测</n-button>
       <n-button :disabled="state.connection !== 'ready' || state.busy" @click="client.toggleSeeking()">{{ state.seeking === 'seeking' ? '暂停图表采样' : '继续图表采样' }}</n-button>
     </n-space>
-    <p class="control-hint">停止压测后继续监控降温。暂停采样仅冻结图表，正在运行的压测会继续。</p>
     <n-alert v-if="state.gpuUnavailable" type="info" :show-icon="false">当前工具或设备不支持 GPU 压力测试，仍可使用 CPU 测试。</n-alert>
     <n-alert v-if="state.notice" type="warning" :show-icon="false">{{ state.notice }}</n-alert>
     <div v-if="state.cpuResult || state.gpuResult" class="test-results">
@@ -44,6 +43,5 @@ const elapsed = computed(() => {
 <style scoped>
 .device-info { margin-bottom: 20px; }
 .stress-actions { padding-top: 18px; border-top: 1px solid var(--line); }
-.control-hint { margin: 12px 0; color: var(--muted); font-size: 12px; }
 .test-results { margin-top: 16px; font-size: 13px; }
 </style>

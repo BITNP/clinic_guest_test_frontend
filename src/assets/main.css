@@ -9,7 +9,6 @@ body { margin: 0; background: #fafafc; }
 .session-status i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #d5d8d6; margin-right: 7px; }
 .session-status i.connected { background: #c4ffd9; }
 .page-wrapper { max-width: 1440px; margin: 0 auto; padding: 24px 36px 36px; }
-.page-description { margin: -8px 0 24px; color: var(--muted); }
 .section { margin-bottom: 20px; }
 .telemetry-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
 .memory-card { grid-column: 1 / -1; }
@@ -18,7 +17,6 @@ body { margin: 0; background: #fafafc; }
 .metric-value span { font-size: 14px; color: var(--muted); }
 .metric-detail { font-size: 12px; color: var(--muted); margin-top: 8px; }
 .sensor-warnings { padding-left: 20px; overflow-wrap: anywhere; }
-footer { color: var(--muted); font-size: 12px; margin-top: 28px; text-align: center; }
 @media (prefers-color-scheme: dark) {
   :root { --muted: #a1a8a4; --line: #ffffff1a; }
   body { background: #101014; }

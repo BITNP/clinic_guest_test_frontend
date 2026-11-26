@@ -56,7 +56,6 @@ onUnmounted(() => { window.removeEventListener('pagehide', client.dispose); clie
     <GuestHeaderBar :status="status" :connected="connected" :busy="state.busy" @shutdown="client.shutdown()" />
     <main class="page-wrapper">
       <n-h1 prefix="bar">硬件检测与压力测试</n-h1>
-      <p class="page-description">查看本机运行状态，按需测试 CPU 与 GPU 的持续负载表现。</p>
       <n-alert v-if="state.error" type="error" title="操作提示" class="section" role="alert">{{ state.error }}</n-alert>
       <n-alert v-if="state.connection === 'closed'" type="success" title="Multimeter 已关闭" class="section">压力测试与数据采集已停止，您可以安全关闭此标签页。重新检测时，请再次运行本机工具。</n-alert>
       <n-alert v-if="state.connection === 'connecting'" type="info" class="section">正在连接本机 Multimeter 并验证会话，请稍候。</n-alert>
@@ -88,7 +87,6 @@ onUnmounted(() => { window.removeEventListener('pagehide', client.dispose); clie
         </div>
         <n-card v-if="latest?.warnings?.length" title="传感器提示" size="small" embedded><ul class="sensor-warnings"><li v-for="warning in latest.warnings" :key="warning.code + warning.section">{{ warningText(warning) }}</li></ul></n-card>
       </template>
-      <footer>硬件指标取决于设备与驱动支持；无读数表示暂不可用。</footer>
     </main>
   </n-config-provider>
 </template>
