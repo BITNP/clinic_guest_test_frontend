@@ -2,7 +2,8 @@
 
 范围依据：工作区 `codex-guest-test.md` 的界面方案及末尾修订。
 仅修改访客前端，保持 `/test/`，使用原生 Multimeter 压测协议。
-下载后端 API 尚未实现，跳过接口接入，不提供 GitHub 下载回退。
+页面启动时通过同源 `/api` 查询后端下载状态，按真实浏览器 UA 与 Client Hints
+选择安装包；点击下载时刷新短期签名链接。不提供 GitHub 下载回退。
 
 决策：认证信息只保留内存并清除 URL fragment；断线后手动重连，
 不自动恢复压力测试。默认每秒采集，最多保留 120 点。
@@ -10,10 +11,10 @@ NVML 遥测可用性与 wgpu 压测能力分开；GPU 启动明确不支持后�
 双烤 GPU 不支持时保留 CPU 并明确提示。停止压测仍继续采样。
 超时断开会话以触发服务端压测清理；关闭成功需收到服务端响应。
 
-进度：协议客户端、遥测工具和中文响应式界面已完成。
+进度：协议客户端、遥测工具、后端驱动的下载状态和中文响应式界面已完成。
 
-验证证据：`node --test tests/multimeter.test.ts` 的 8 项测试通过；`npm run type-check`、
-`npm run build` 通过；`git diff --check` 通过。构建后的 index.html 中
+验证证据：`npm test` 的 12 项测试通过；`npm run type-check`、`npm run build`
+通过；Caddyfile 校验通过；`git diff --check` 通过。构建后的 index.html 中
 脚本、样式与图标路径均位于 `/test/`。下载视图的 Vue SSR 渲染冒烟检查通过。已单独完成自审并修正启动等待期间
 的停止控制、页面离开状态和计时边界。
 

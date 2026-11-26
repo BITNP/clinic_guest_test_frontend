@@ -6,13 +6,19 @@ import DownloadPanel from './components/DownloadPanel.vue'
 import StressControlCard from './components/StressControlCard.vue'
 import TelemetryLineChart, { type ChartSeries } from './components/TelemetryLineChart.vue'
 import { createMultimeterClient } from './services/multimeterClient'
+import { fetchMultimeterDownload } from './services/downloads'
 import { parseBootstrap } from './utils/bootstrap'
 import { cpuTemperature, format, gib, memoryPercent, warningText } from './utils/telemetry'
+import type { DownloadOffer, DownloadState } from './types/download'
 const osTheme = useOsTheme()
 const client = createMultimeterClient()
 const state = client.state
 const selectedGpu = ref<number | null>(null)
 const showDownload = ref(false)
+const downloadState = ref<DownloadState>({ status: 'checking' })
+const downloading = ref(false)
+let downloadRequest: AbortController | null = null
+let disposed = false
 const connected = computed(() => state.connection === 'ready')
 const status = computed(() => {
   if (client.running.value) return '压力测试中'
@@ -40,7 +46,42 @@ function connect(input: string) {
   try { client.connect(parseBootstrap(input)); showDownload.value = false }
   catch (error) { state.error = (error as Error).message }
 }
+function downloadStateFromOffer(offer: DownloadOffer): DownloadState {
+  if (offer.downloadUrl === null) return { status: 'unsupported' }
+  return { status: 'ready', platform: offer.platform, downloadUrl: offer.downloadUrl }
+}
+async function refreshDownloadState() {
+  downloadRequest?.abort()
+  const controller = new AbortController()
+  downloadRequest = controller
+  downloadState.value = { status: 'checking' }
+  try {
+    const offer = await fetchMultimeterDownload({ signal: controller.signal })
+    if (!disposed && downloadRequest === controller) downloadState.value = downloadStateFromOffer(offer)
+  } catch {
+    if (!disposed && downloadRequest === controller) {
+      downloadState.value = { status: 'unavailable', message: '暂时无法获取下载服务状态，请检查网络后重试。' }
+    }
+  } finally {
+    if (downloadRequest === controller) downloadRequest = null
+  }
+}
+async function downloadMultimeter() {
+  if (downloading.value || downloadState.value.status !== 'ready') return
+  downloading.value = true
+  try {
+    const offer = await fetchMultimeterDownload()
+    if (offer.downloadUrl !== null) window.location.assign(offer.downloadUrl)
+    else downloadState.value = downloadStateFromOffer(offer)
+  } catch {
+    downloadState.value = { status: 'unavailable', message: '暂时无法准备下载，请稍后重试。' }
+  } finally {
+    downloading.value = false
+  }
+}
 onMounted(() => {
+  disposed = false
+  void refreshDownloadState()
   const hash = window.location.hash
   if (hash.startsWith('#multimeter=')) {
     // Remove credentials even if malformed; never put them in storage or logs.
@@ -49,7 +90,12 @@ onMounted(() => {
   }
   window.addEventListener('pagehide', client.dispose)
 })
-onUnmounted(() => { window.removeEventListener('pagehide', client.dispose); client.dispose() })
+onUnmounted(() => {
+  disposed = true
+  downloadRequest?.abort()
+  window.removeEventListener('pagehide', client.dispose)
+  client.dispose()
+})
 </script>
 <template>
   <n-config-provider :theme="osTheme === 'dark' ? darkTheme : lightTheme" :locale="zhCN" :date-locale="dateZhCN">
@@ -60,7 +106,7 @@ onUnmounted(() => { window.removeEventListener('pagehide', client.dispose); clie
       <n-alert v-if="state.connection === 'closed'" type="success" title="Multimeter 已关闭" class="section">压力测试与数据采集已停止，您可以安全关闭此标签页。重新检测时，请再次运行本机工具。</n-alert>
       <n-alert v-if="state.connection === 'connecting'" type="info" class="section">正在连接本机 Multimeter 并验证会话，请稍候。</n-alert>
       <n-space v-if="state.connection === 'disconnected'" class="section"><n-button type="primary" :disabled="state.busy" @click="client.connect()">重新连接</n-button><n-button @click="showDownload = !showDownload">{{ showDownload ? '收起运行指引' : '查看运行指引' }}</n-button></n-space>
-      <DownloadPanel v-if="state.connection === 'idle' || state.connection === 'closed' || showDownload" @connect="connect" />
+      <DownloadPanel v-if="state.connection === 'idle' || state.connection === 'closed' || showDownload" :download-state="downloadState" :downloading="downloading" @connect="connect" @download="downloadMultimeter" @retry="refreshDownloadState" />
       <template v-if="state.ready || state.history.length">
         <n-alert v-if="!connected" type="warning" class="section">以下为上次连接的数据，当前未实时更新。</n-alert>
         <n-alert v-else-if="state.seeking !== 'seeking'" type="info" class="section">图表采样已暂停，以下为保留读数。{{ client.running.value ? '压力测试仍在运行。' : '' }}</n-alert>

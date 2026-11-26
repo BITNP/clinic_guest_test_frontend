@@ -1,8 +1,35 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { NAlert, NButton, NCard, NCollapse, NCollapseItem, NInput, NSpace, NSteps, NStep } from 'naive-ui'
-const emit = defineEmits<{ connect: [input: string] }>()
+import type { DownloadState, SupportedDownloadPlatform } from '../types/download.ts'
+const props = defineProps<{ downloadState: DownloadState; downloading: boolean }>()
+const emit = defineEmits<{ connect: [input: string]; download: []; retry: [] }>()
 const input = ref('')
+const platformLabels: Record<SupportedDownloadPlatform, string> = {
+  'linux-gnu': 'Linux x86_64 GNU',
+  'linux-musl': 'Linux x86_64 musl',
+  'windows-x86': 'Windows x86_64',
+  'windows-arm': 'Windows ARM64',
+}
+const buttonText = computed(() => {
+  if (props.downloading) return '正在准备下载'
+  if (props.downloadState.status === 'checking') return '正在检查下载服务'
+  if (props.downloadState.status === 'ready') return `下载 Multimeter · ${platformLabels[props.downloadState.platform]}`
+  if (props.downloadState.status === 'unsupported') return '当前平台暂无下载'
+  return '下载服务暂不可用'
+})
+const alertType = computed<'info' | 'success' | 'warning' | 'error'>(() => {
+  if (props.downloadState.status === 'ready') return 'success'
+  if (props.downloadState.status === 'unsupported') return 'warning'
+  if (props.downloadState.status === 'unavailable') return 'error'
+  return 'info'
+})
+const alertText = computed(() => {
+  if (props.downloadState.status === 'ready') return '已通过诊所后端匹配到当前平台的安装包。已有 Multimeter？直接运行即可自动打开连接页面。'
+  if (props.downloadState.status === 'unsupported') return '下载服务仅支持 Windows x86_64 / ARM64 和 Linux x86_64。已有 Multimeter？直接运行即可自动打开连接页面。'
+  if (props.downloadState.status === 'unavailable') return `${props.downloadState.message} 已有 Multimeter？直接运行即可自动打开连接页面。`
+  return '正在向诊所后端确认当前平台的下载服务状态。已有 Multimeter？直接运行即可自动打开连接页面。'
+})
 function connect() { const value = input.value; input.value = ''; emit('connect', value) }
 </script>
 <template>
@@ -10,7 +37,11 @@ function connect() { const value = input.value; input.value = ''; emit('connect'
     <p class="intro">运行 Multimeter，实时查看硬件状态，并按需开始压力测试。</p>
     <n-steps vertical :current="1" class="download-steps">
       <n-step title="下载 Multimeter" description="支持 Windows x86_64 / ARM64，以及 Linux x86_64 GNU / musl。">
-        <n-space vertical><n-button type="primary" disabled>下载工具 · 暂未开放</n-button><n-alert :show-icon="false">下载服务尚未开放。已有 Multimeter？直接运行即可自动打开连接页面。</n-alert></n-space>
+        <n-space vertical>
+          <n-button type="primary" :loading="downloading || downloadState.status === 'checking'" :disabled="downloadState.status !== 'ready' || downloading" @click="emit('download')">{{ buttonText }}</n-button>
+          <n-alert :show-icon="false" :type="alertType">{{ alertText }}</n-alert>
+          <n-button v-if="downloadState.status === 'unavailable'" size="small" @click="emit('retry')">重试查询</n-button>
+        </n-space>
       </n-step>
       <n-step title="在本机运行" description="按系统提示授予管理员或 sudo 权限，以读取可用的温度和功耗数据。" />
       <n-step title="开始检测" description="工具会自动打开此页面。连接后可查看监控，并选择 CPU、GPU 或双烤模式。" />
