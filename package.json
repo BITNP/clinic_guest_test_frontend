@@ -8,9 +8,12 @@
     "build": "run-p type-check \"build-only {@}\" --",
     "preview": "vite preview",
     "build-only": "vite build",
-    "type-check": "vue-tsc --build"
+    "type-check": "vue-tsc --build",
+    "test": "node --test tests/*.test.ts"
   },
   "dependencies": {
+    "@vicons/material": "^0.13.0",
+    "naive-ui": "^2.45.3",
     "vue": "^3.5.42"
   },
   "devDependencies": {
