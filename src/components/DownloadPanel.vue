@@ -25,10 +25,7 @@ const alertType = computed<'info' | 'success' | 'warning' | 'error'>(() => {
   return 'info'
 })
 const alertText = computed(() => {
-  if (props.downloadState.status === 'ready') {
-    if (props.downloadState.platform.startsWith('windows')) return '已通过诊所后端匹配到 Windows 安装包。该版本不内置 DXC：GPU 测试会优先使用浏览器 WebGPU，浏览器不支持时会提示下载 dxcompiler.dll。已有 Multimeter？直接运行即可自动打开连接页面。'
-    return '已通过诊所后端匹配到当前平台的安装包。已有 Multimeter？直接运行即可自动打开连接页面。'
-  }
+  if (props.downloadState.status === 'ready') return '已通过诊所后端匹配到当前平台的安装包。已有 Multimeter？直接运行即可自动打开连接页面。'
   if (props.downloadState.status === 'unsupported') return '下载服务仅支持 Windows x86_64 / ARM64 和 Linux x86_64。已有 Multimeter？直接运行即可自动打开连接页面。'
   if (props.downloadState.status === 'unavailable') return `${props.downloadState.message} 已有 Multimeter？直接运行即可自动打开连接页面。`
   return '正在向诊所后端确认当前平台的下载服务状态。已有 Multimeter？直接运行即可自动打开连接页面。'
