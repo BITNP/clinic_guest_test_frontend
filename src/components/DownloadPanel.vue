@@ -36,7 +36,7 @@ function connect() { const value = input.value; input.value = ''; emit('connect'
   <n-card title="连接您的电脑" embedded>
     <p class="intro">运行 Multimeter，实时查看硬件状态，并按需开始压力测试。</p>
     <n-steps vertical :current="1" class="download-steps">
-      <n-step title="下载 Multimeter" description="支持 Windows x86_64 / ARM64，以及 Linux x86_64 GNU / musl。Windows 版本默认不内置 DXC，GPU 压测会自动选择 WebGPU 或提示下载 DLL。">
+      <n-step title="下载 Multimeter" description="支持 Windows x86_64 / ARM64，以及 Linux x86_64 GNU / musl。">
         <n-space vertical>
           <n-button type="primary" :loading="downloading || downloadState.status === 'checking'" :disabled="downloadState.status !== 'ready' || downloading" @click="emit('download')">{{ buttonText }}</n-button>
           <n-alert :show-icon="false" :type="alertType">{{ alertText }}</n-alert>
