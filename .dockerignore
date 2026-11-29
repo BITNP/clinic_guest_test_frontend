@@ -1,0 +1,13 @@
+.git
+.github
+.gitignore
+.idea
+.vscode
+.env
+.env.*
+node_modules
+dist
+coverage
+*.tsbuildinfo
+*.log
+pnpm-lock.yaml

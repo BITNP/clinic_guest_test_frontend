@@ -1,0 +1,20 @@
+:80 {
+	root * /srv
+
+	redir / /test/ 308
+	redir /test /test/ 308
+
+	@backend path /api*
+	handle @backend {
+		reverse_proxy {$BACKEND_UPSTREAM:http://backend:8080}
+	}
+
+	handle /test/* {
+		try_files {path} /test/index.html
+		file_server
+	}
+
+	handle {
+		respond 404
+	}
+}
