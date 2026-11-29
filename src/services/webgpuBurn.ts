@@ -145,6 +145,18 @@ async function requestBurnAdapter(gpu: GPU): Promise<GPUAdapter> {
   return adapter
 }
 
+/** Checks for a usable hardware WebGPU adapter without creating a device. */
+export async function detectWebGpuSupport(): Promise<boolean> {
+  const gpu = typeof navigator === 'undefined' ? undefined : navigator.gpu
+  if (!gpu) return false
+  try {
+    await requestBurnAdapter(gpu)
+    return true
+  } catch {
+    return false
+  }
+}
+
 function describeAdapter(info: GPUAdapterInfo): GpuBurnAdapter {
   return {
     name: adapterDisplayName(info),

@@ -1,12 +1,22 @@
 export interface Bootstrap { v: 1; ws: string; token: string }
 export type SeekingState = 'idle' | 'seeking' | 'paused' | 'closing'
 export type TestState = 'idle' | 'running'
+export type GpuBackend = 'native' | 'webgpu'
+export type WebGpuStatus = 'idle' | 'checking' | 'available' | 'unavailable'
 export interface Provider { available: boolean; reason?: string }
+export interface MachineInfo {
+  cpu?: { model?: string; physical_cores?: number; logical_cores?: number }
+  gpus?: string[]
+  memory_total_bytes?: number
+  system: { name?: string; version?: string; long_version?: string; architecture: string }
+  has_dxcompiler_dll: boolean
+}
 export interface SessionReady {
   protocol_version: number
   state: SeekingState
   cpu_test: { state: TestState }
   gpu_test?: { state: TestState }
+  machine?: MachineInfo
   providers: { sysinfo: Provider; nvml: Provider; cpu_power: Provider }
   seeking: { default_interval_ms: number; minimum_interval_ms: number; maximum_interval_ms: number }
 }

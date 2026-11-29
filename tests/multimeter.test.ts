@@ -4,6 +4,9 @@ import { parseBootstrap } from '../src/utils/bootstrap.ts'
 import { cpuTemperature, memoryPercent } from '../src/utils/telemetry.ts'
 import { createMultimeterClient } from '../src/services/multimeterClient.ts'
 const launch = { v: 1, ws: 'ws://127.0.0.1:49123/v1/ws', token: 'secret' }
+const linuxMachine = { system: { name: 'Linux', architecture: 'x86_64' }, has_dxcompiler_dll: false }
+const windowsMachineNoDll = { system: { name: 'Windows', architecture: 'x86_64' }, has_dxcompiler_dll: false }
+const windowsMachineWithDll = { system: { name: 'Windows', architecture: 'x86_64' }, has_dxcompiler_dll: true }
 const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
 test('launch parsing accepts URL/fragment/payload and rejects external or malformed destinations', () => {
   for (const prefix of ['', '#multimeter=', 'https://clinic.bitnp.net/test/#multimeter=']) assert.deepEqual(parseBootstrap(prefix + encode(launch)), launch)
@@ -37,16 +40,52 @@ class MockSocket {
   emit(value: unknown) { this.onmessage?.({ data: JSON.stringify(value) }) }
   event(event: string, data: unknown) { this.emit({ type: 'event', event, data }) }
 }
-async function setup(timeout = 1000) {
+async function setup(timeout = 1000, overrides: { machine?: unknown; webGpuAvailable?: boolean; startWebGpuBurn?: () => Promise<unknown> } = {}) {
   const sockets: MockSocket[] = []
-  const client = createMultimeterClient(() => { const s = new MockSocket(); sockets.push(s); return s as unknown as WebSocket }, timeout)
+  const client = createMultimeterClient(
+    () => { const s = new MockSocket(); sockets.push(s); return s as unknown as WebSocket },
+    timeout,
+    {
+      probeWebGpu: async () => overrides.webGpuAvailable ?? false,
+      startWebGpuBurn: overrides.startWebGpuBurn as any,
+    },
+  )
   client.connect(launch as any)
   const socket = sockets[0]!
   socket.onopen?.()
   assert.equal(socket.sent[0].type, 'authenticate')
-  socket.event('session.ready', { protocol_version: 1, state: 'idle', cpu_test: { state: 'idle' }, gpu_test: { state: 'idle' }, providers: { nvml: { available: false } }, seeking: { minimum_interval_ms: 250, maximum_interval_ms: 60000 } })
+  socket.event('session.ready', {
+    protocol_version: 1,
+    state: 'idle',
+    cpu_test: { state: 'idle' },
+    gpu_test: { state: 'idle' },
+    machine: overrides.machine ?? linuxMachine,
+    providers: { nvml: { available: false } },
+    seeking: { minimum_interval_ms: 250, maximum_interval_ms: 60000 },
+  })
   await new Promise(resolve => setTimeout(resolve, 0))
   return { client, socket }
+}
+
+function fakeBurn(adapterName = 'Fake WebGPU') {
+  let settle!: (value: any) => void
+  let reject!: (reason: unknown) => void
+  let stopped = false
+  const result = {
+    adapter: { name: adapterName, vendor: '', architecture: '', device: '', fallback: false },
+    elapsedMs: 1500,
+    dispatchCount: 20,
+    elementRounds: 1000,
+  }
+  const done = new Promise<any>((resolve, rejectPromise) => { settle = resolve; reject = rejectPromise })
+  const run = {
+    adapter: result.adapter,
+    startedAt: 0,
+    done,
+    get running() { return !stopped },
+    stop: async () => { stopped = true; settle(result); return result },
+  }
+  return { run, result, reject, isStopped: () => stopped }
 }
 test('sampling buffer, GPU fallback, stop metrics and reconnect', async () => {
   const { client, socket } = await setup()
@@ -114,5 +153,137 @@ test('unsupported protocol is rejected without starting collection', async () =>
     client.connect(launch as any)
     socket.event('session.ready', { protocol_version: 2 })
     assert.equal(client.state.connection, 'disconnected'); assert.equal(socket.sent.length, 0)
+  } finally { client.dispose() }
+})
+
+test('Windows without dxcompiler uses browser WebGPU for automatic GPU tests', async () => {
+  const burn = fakeBurn()
+  let starts = 0
+  const { client, socket } = await setup(1000, {
+    machine: windowsMachineNoDll,
+    webGpuAvailable: true,
+    startWebGpuBurn: async () => { starts += 1; return burn.run },
+  })
+  try {
+    assert.equal(client.state.webGpuStatus, 'available')
+    assert.equal(client.state.dxcompilerMissing, true)
+    assert.equal(client.state.autoGpuBackend, 'webgpu')
+    assert.equal(client.state.dxcompilerDownloadRequired, false)
+
+    await client.start('gpu')
+    assert.equal(starts, 1)
+    assert.equal(client.state.gpu, 'running')
+    assert.equal(client.state.gpuBackend, 'webgpu')
+    assert.equal(client.state.gpuAdapter, 'Fake WebGPU')
+    assert.equal(socket.sent.some(message => message.command === 'gpu_test.start'), false)
+
+    await client.stop()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    assert.equal(client.state.gpu, 'idle')
+    assert.equal(client.state.gpuResult?.dispatch_count, 20)
+    assert.equal(burn.isStopped(), true)
+  } finally { client.dispose() }
+})
+
+test('Windows without dxcompiler and without WebGPU keeps native GPU and requests the DLL', async () => {
+  const { client, socket } = await setup(1000, { machine: windowsMachineNoDll, webGpuAvailable: false })
+  try {
+    assert.equal(client.state.autoGpuBackend, 'native')
+    assert.equal(client.state.dxcompilerMissing, true)
+    assert.equal(client.state.dxcompilerDownloadRequired, true)
+    assert.equal(client.state.webGpuStatus, 'unavailable')
+
+    await client.start('gpu')
+    assert.equal(socket.sent.some(message => message.command === 'gpu_test.start'), true)
+    assert.equal(client.state.gpu, 'running')
+    assert.equal(client.state.gpuBackend, 'native')
+  } finally { client.dispose() }
+})
+
+test('Linux keeps native GPU even when dxcompiler flag is false', async () => {
+  const { client, socket } = await setup(1000, { machine: linuxMachine, webGpuAvailable: true })
+  try {
+    assert.equal(client.state.autoGpuBackend, 'native')
+    assert.equal(client.state.dxcompilerMissing, false)
+    assert.equal(client.state.dxcompilerDownloadRequired, false)
+
+    await client.start('gpu')
+    assert.equal(socket.sent.some(message => message.command === 'gpu_test.start'), true)
+    assert.equal(client.state.gpuBackend, 'native')
+  } finally { client.dispose() }
+})
+
+test('explicit WebGPU test runs in the browser even when native GPU is available', async () => {
+  const burn = fakeBurn()
+  let starts = 0
+  const { client, socket } = await setup(1000, {
+    machine: windowsMachineWithDll,
+    webGpuAvailable: true,
+    startWebGpuBurn: async () => { starts += 1; return burn.run },
+  })
+  try {
+    assert.equal(client.state.autoGpuBackend, 'native')
+    await client.start('webgpu')
+    assert.equal(starts, 1)
+    assert.equal(client.state.gpu, 'running')
+    assert.equal(client.state.gpuBackend, 'webgpu')
+    assert.equal(socket.sent.some(message => message.command === 'gpu_test.start'), false)
+  } finally { client.dispose() }
+})
+
+test('CPU and GPU dual test combines native CPU with browser WebGPU', async () => {
+  const burn = fakeBurn()
+  const { client, socket } = await setup(1000, {
+    machine: windowsMachineNoDll,
+    webGpuAvailable: true,
+    startWebGpuBurn: async () => burn.run,
+  })
+  try {
+    await client.start('both')
+    assert.equal(client.state.cpu, 'running')
+    assert.equal(client.state.gpu, 'running')
+    assert.equal(client.state.gpuBackend, 'webgpu')
+    assert.equal(socket.sent.some(message => message.command === 'cpu_test.start'), true)
+    assert.equal(socket.sent.some(message => message.command === 'gpu_test.start'), false)
+
+    await client.stop()
+    assert.equal(client.state.cpu, 'idle')
+    assert.equal(client.state.gpu, 'idle')
+    assert.equal(socket.sent.some(message => message.command === 'cpu_test.stop'), true)
+    assert.equal(burn.isStopped(), true)
+  } finally { client.dispose() }
+})
+
+test('disconnect stops a browser WebGPU burn', async () => {
+  const burn = fakeBurn()
+  const { client, socket } = await setup(1000, {
+    machine: windowsMachineNoDll,
+    webGpuAvailable: true,
+    startWebGpuBurn: async () => burn.run,
+  })
+  try {
+    await client.start('gpu')
+    assert.equal(client.state.gpu, 'running')
+    socket.onclose?.()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    assert.equal(burn.isStopped(), true)
+    assert.equal(client.state.gpu, 'idle')
+    assert.equal(client.state.connection, 'disconnected')
+  } finally { client.dispose() }
+})
+
+test('a failed automatic WebGPU start requires the DLL when native compiler is missing', async () => {
+  const { client } = await setup(1000, {
+    machine: windowsMachineNoDll,
+    webGpuAvailable: true,
+    startWebGpuBurn: async () => { throw new Error('device init failed') },
+  })
+  try {
+    await client.start('gpu')
+    assert.match(client.state.error, /device init failed/)
+    assert.equal(client.state.autoGpuBackend, 'native')
+    assert.equal(client.state.webGpuStatus, 'unavailable')
+    assert.equal(client.state.dxcompilerDownloadRequired, true)
+    assert.equal(client.state.gpu, 'idle')
   } finally { client.dispose() }
 })
