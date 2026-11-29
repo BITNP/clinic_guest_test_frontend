@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { fetchMultimeterDownload, type DownloadFetcher } from '../src/services/downloads.ts'
+import { fetchDxcompilerDownload, fetchMultimeterDownload, type DownloadFetcher } from '../src/services/downloads.ts'
 
 const jsonResponse = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -56,4 +56,32 @@ test('download state times out a stalled backend request', async () => {
     init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true })
   })
   await assert.rejects(fetchMultimeterDownload({ fetcher: stalledFetcher, timeoutMs: 5 }), /aborted/)
+})
+
+test('dxcompiler download uses the DLL endpoint and validates the signed URL', async () => {
+  const fetcher: DownloadFetcher = async (input, init) => {
+    assert.equal(input, '/api/downloads/stress-test-helper/dxcompiler')
+    assert.equal(init?.cache, 'no-store')
+    assert.equal(new Headers(init?.headers).get('Accept'), 'application/json')
+    return jsonResponse({ downloadUrl: 'https://s3.example.com/dxcompiler/dxcompiler.dll?signature=test' })
+  }
+
+  assert.deepEqual(await fetchDxcompilerDownload({ fetcher }), {
+    downloadUrl: 'https://s3.example.com/dxcompiler/dxcompiler.dll?signature=test',
+  })
+})
+
+test('dxcompiler download rejects backend errors and malformed responses', async () => {
+  await assert.rejects(
+    fetchDxcompilerDownload({ fetcher: async () => jsonResponse({ error: 'missing' }, 503) }),
+    /HTTP 503/,
+  )
+  await assert.rejects(
+    fetchDxcompilerDownload({ fetcher: async () => jsonResponse({ downloadUrl: null }) }),
+    /没有返回下载链接/,
+  )
+  await assert.rejects(
+    fetchDxcompilerDownload({ fetcher: async () => jsonResponse({ downloadUrl: 'javascript:alert(1)' }) }),
+    /不安全的下载链接/,
+  )
 })

@@ -1,8 +1,13 @@
 import { downloadPlatforms, type DownloadOffer, type DownloadPlatform } from '../types/download.ts'
 
 const downloadEndpoint = '/api/downloads/stress-test-helper/download'
+const dxcompilerEndpoint = '/api/downloads/stress-test-helper/dxcompiler'
 
 export type DownloadFetcher = (input: string, init?: RequestInit) => Promise<Response>
+
+export interface DxcompilerDownloadOffer {
+  downloadUrl: string
+}
 
 interface FetchDownloadOptions {
   signal?: AbortSignal
@@ -10,17 +15,17 @@ interface FetchDownloadOptions {
   fetcher?: DownloadFetcher
 }
 
-export async function fetchMultimeterDownload(options: FetchDownloadOptions = {}): Promise<DownloadOffer> {
+async function fetchDownloadJson(endpoint: string, options: FetchDownloadOptions, timeoutMessage: string): Promise<unknown> {
   const { signal, timeoutMs = 8000, fetcher = globalThis.fetch } = options
   const requestController = new AbortController()
   const abortRequest = () => requestController.abort(signal?.reason)
-  const timer = setTimeout(() => requestController.abort(new Error('下载服务查询超时')), timeoutMs)
+  const timer = setTimeout(() => requestController.abort(new Error(timeoutMessage)), timeoutMs)
 
   if (signal?.aborted) abortRequest()
   else signal?.addEventListener('abort', abortRequest, { once: true })
 
   try {
-    const response = await fetcher(downloadEndpoint, {
+    const response = await fetcher(endpoint, {
       signal: requestController.signal,
       cache: 'no-store',
       credentials: 'same-origin',
@@ -28,17 +33,25 @@ export async function fetchMultimeterDownload(options: FetchDownloadOptions = {}
     })
     if (!response.ok) throw new Error(`下载服务返回了 HTTP ${response.status}`)
 
-    let payload: unknown
     try {
-      payload = await response.json()
+      return await response.json()
     } catch {
       throw new Error('下载服务返回了无效数据')
     }
-    return parseDownloadOffer(payload)
   } finally {
     clearTimeout(timer)
     signal?.removeEventListener('abort', abortRequest)
   }
+}
+
+export async function fetchMultimeterDownload(options: FetchDownloadOptions = {}): Promise<DownloadOffer> {
+  const payload = await fetchDownloadJson(downloadEndpoint, options, '下载服务查询超时')
+  return parseDownloadOffer(payload)
+}
+
+export async function fetchDxcompilerDownload(options: FetchDownloadOptions = {}): Promise<DxcompilerDownloadOffer> {
+  const payload = await fetchDownloadJson(dxcompilerEndpoint, options, 'DLL 下载服务查询超时')
+  return { downloadUrl: parseDownloadUrl(payload) }
 }
 
 function parseDownloadOffer(value: unknown): DownloadOffer {
@@ -51,7 +64,11 @@ function parseDownloadOffer(value: unknown): DownloadOffer {
     return { platform: 'mismatch', downloadUrl: null }
   }
 
-  if (typeof value.downloadUrl !== 'string' || value.downloadUrl.length === 0) {
+  return { platform: value.platform, downloadUrl: parseDownloadUrl(value) }
+}
+
+function parseDownloadUrl(value: unknown): string {
+  if (!isRecord(value) || typeof value.downloadUrl !== 'string' || value.downloadUrl.length === 0) {
     throw new Error('下载服务没有返回下载链接')
   }
 
@@ -64,8 +81,7 @@ function parseDownloadOffer(value: unknown): DownloadOffer {
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
     throw new Error('下载服务返回了不安全的下载链接')
   }
-
-  return { platform: value.platform, downloadUrl: url.href }
+  return url.href
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

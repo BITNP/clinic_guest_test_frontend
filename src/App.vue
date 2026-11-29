@@ -6,17 +6,23 @@ import DownloadPanel from './components/DownloadPanel.vue'
 import StressControlCard from './components/StressControlCard.vue'
 import TelemetryLineChart, { type ChartSeries } from './components/TelemetryLineChart.vue'
 import { createMultimeterClient } from './services/multimeterClient'
-import { fetchMultimeterDownload } from './services/downloads'
+import { fetchDxcompilerDownload, fetchMultimeterDownload } from './services/downloads'
+import { detectWebGpuSupport, startGpuBurn } from './services/webgpuBurn'
 import { parseBootstrap } from './utils/bootstrap'
 import { cpuTemperature, format, gib, memoryPercent, warningText } from './utils/telemetry'
 import type { DownloadOffer, DownloadState } from './types/download'
 const osTheme = useOsTheme()
-const client = createMultimeterClient()
+const client = createMultimeterClient(undefined, undefined, {
+  probeWebGpu: detectWebGpuSupport,
+  startWebGpuBurn: startGpuBurn,
+})
 const state = client.state
 const selectedGpu = ref<number | null>(null)
 const showDownload = ref(false)
 const downloadState = ref<DownloadState>({ status: 'checking' })
 const downloading = ref(false)
+const dxcompilerDownloading = ref(false)
+const dxcompilerError = ref('')
 let downloadRequest: AbortController | null = null
 let disposed = false
 const connected = computed(() => state.connection === 'ready')
@@ -43,7 +49,7 @@ const memorySeries = computed<ChartSeries[]>(() => [
   { label: '占用率', unit: '%', color: '#5885d9', max: 100, values: state.history.map(p => memoryPercent(p.snapshot)) },
 ])
 function connect(input: string) {
-  try { client.connect(parseBootstrap(input)); showDownload.value = false }
+  try { dxcompilerError.value = ''; client.connect(parseBootstrap(input)); showDownload.value = false }
   catch (error) { state.error = (error as Error).message }
 }
 function downloadStateFromOffer(offer: DownloadOffer): DownloadState {
@@ -79,6 +85,19 @@ async function downloadMultimeter() {
     downloading.value = false
   }
 }
+async function downloadDxcompiler() {
+  if (dxcompilerDownloading.value) return
+  dxcompilerDownloading.value = true
+  dxcompilerError.value = ''
+  try {
+    const offer = await fetchDxcompilerDownload()
+    window.location.assign(offer.downloadUrl)
+  } catch (error) {
+    dxcompilerError.value = error instanceof Error ? error.message : '暂时无法下载 dxcompiler.dll，请稍后重试。'
+  } finally {
+    dxcompilerDownloading.value = false
+  }
+}
 onMounted(() => {
   disposed = false
   void refreshDownloadState()
@@ -110,7 +129,13 @@ onUnmounted(() => {
       <template v-if="state.ready || state.history.length">
         <n-alert v-if="!connected" type="warning" class="section">以下为上次连接的数据，当前未实时更新。</n-alert>
         <n-alert v-else-if="state.seeking !== 'seeking'" type="info" class="section">图表采样已暂停，以下为保留读数。{{ client.running.value ? '压力测试仍在运行。' : '' }}</n-alert>
-        <StressControlCard :client="client" class="section" />
+        <StressControlCard
+          :client="client"
+          class="section"
+          :dxcompiler-downloading="dxcompilerDownloading"
+          :dxcompiler-error="dxcompilerError"
+          @download-dxcompiler="downloadDxcompiler"
+        />
         <div class="telemetry-grid section">
           <n-card title="CPU 温度与功率" embedded>
             <p class="metric-value">{{ format(cpuTemperature(latest), ' °C') }} <span>/ {{ format(latest?.cpu?.power_watts, ' W') }}</span></p>
