@@ -101,25 +101,3 @@ npm run build
 协议测试使用模拟 WebSocket，不启动实际压力测试；真实设备上的传感器、
 驱动、浏览器本机网络权限及 HTTPS 页面连接本机 WebSocket 仍需现场验证。
 
-## 自动构建与镜像发布
-
-与 admin frontend 相同，GitHub Actions 在推送主分支（本仓库为 `main`）、
-推送 `v*` 标签或手动触发时，构建并发布 GHCR 容器镜像。
-镜像名称为 `ghcr.io/bitnp/clinic_guest_test_frontend`；主分支生成 `latest`，
-同时提供短 SHA 标签，版本标签生成完整版本及主次版本标签。
-工作流使用仓库的 `GITHUB_TOKEN`，需要允许 Actions 写入 Packages。
-
-镜像构建使用 `package-lock.json` 执行 `npm ci`，运行协议测试、类型检查和
-生产构建，再将静态文件放入 Caddy 镜像。构建命令：
-
-```sh
-docker build -t clinic-guest-test:local .
-docker run --rm -p 8080:80 \
-  --add-host=host.docker.internal:host-gateway \
-  -e BACKEND_UPSTREAM=http://host.docker.internal:8080 \
-  clinic-guest-test:local
-```
-
-打开 `http://localhost:8080/test/`；`/` 和 `/test` 会重定向到 `/test/`，
-该路径下的前端路由回退到入口文件。发布镜像不会自动部署到生产服务器。
-浏览器图标复用 admin frontend 的 `public/logo.png`，构建后位于 `/test/logo.png`。
